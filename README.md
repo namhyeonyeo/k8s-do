@@ -13,7 +13,28 @@ VMware Tanzu / vSphere Kubernetes Service(VKS) Workload Cluster 운영용 Bash C
 > 문서와 설정에 나오는 클러스터명, IP, 파일 경로는 모두 예시 값으로 바꿔 둔 것이다.
 > 실제 운영 환경의 값이 아니다.
 
-## 명령
+## v4.1.0 번들의 클러스터 진단
+
+v4.1.0 번들에서 `doctor`는 Kubernetes API로 클러스터를 점검하고, `node-diagnose`는 개별 노드를 진단한다. `doctor`에는 `kubectl`과 `jq`가 필요하다. 기본 실행은 현재 kube-context를 사용한다.
+
+이 브랜치의 [클러스터 선택 패치](patches/v4.1.0-doctor-cluster.patch)를 적용하면 `--cluster`로 이번 진단에 사용할 kubeconfig를 지정할 수 있다. v4.1.0 원본 번들을 풀고, 패치 파일을 번들 디렉터리의 상위 폴더에 저장한 뒤 실행한다.
+
+```bash
+cd k8s-do-v4.1.0-bundle
+git apply --check ../v4.1.0-doctor-cluster.patch
+git apply ../v4.1.0-doctor-cluster.patch
+./k8s-do help doctor
+```
+
+Bastion 설정이 준비된 환경에서 패치된 실행 파일로 점검한다.
+
+```bash
+./k8s-do doctor --cluster dev-workload -n payments -o json
+```
+
+요청한 클러스터 이름은 stderr에, 실제 kube-context는 JSON의 `metadata.context`에 기록한다. 셸의 기본 context는 유지된다. 보고서를 자동 처리할 때는 `summary.skip`도 확인한다. API 조회가 누락된 경우에도 경고와 오류가 없으면 종료 코드가 0일 수 있다.
+
+## 저장소 기본 소스의 명령
 
 ```text
 k8s-do list                                        클러스터 목록
