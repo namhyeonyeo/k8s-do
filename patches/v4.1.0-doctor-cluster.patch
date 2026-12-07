@@ -1,0 +1,50 @@
+diff --git a/lib/commands/help.sh b/lib/commands/help.sh
+index 5a648e3..37d10c8 100644
+--- a/lib/commands/help.sh
++++ b/lib/commands/help.sh
+@@ -22,9 +22,9 @@ EOF
+ }
+ show_v4_doctor_help() {
+   cat <<'EOF'
+-Usage: k8s-do doctor [-n namespace | -A] [-o text|yaml|json] [--report file]
++Usage: k8s-do doctor [--cluster name] [-n namespace | -A] [-o text|yaml|json] [--report file]
+ 
+-Read-only scan of the active kube-context. Checks nodes, pods, controllers,
++Read-only scan of the selected cluster (default: active kube-context). Checks nodes, pods, controllers,
+ Jobs, PVCs, Services/EndpointSlices and Warning events. It never performs SSH
+ or mutating API calls. Exit: 0 healthy/info, 1 warnings, 2 errors, 3 usage.
+ EOF
+diff --git a/lib/doctor/engine.sh b/lib/doctor/engine.sh
+index 246fefe..17696a5 100644
+--- a/lib/doctor/engine.sh
++++ b/lib/doctor/engine.sh
+@@ -74,8 +74,11 @@ doctor_render() {
+ }
+ 
+ run_cluster_doctor() {
+-  local namespace="" all=false format=text report=""; DOCTOR_SCOPE=()
++  local cluster="" namespace="" all=false format=text report=""; DOCTOR_SCOPE=()
+   while (($#)); do case "$1" in
++    --cluster)
++      [[ -n "${2:-}" && "$2" != -* ]] || { log_error "--cluster requires a name"; return 3; }
++      cluster="$2"; shift 2 ;;
+     -n|--namespace) namespace="${2:-}"; [[ -n "$namespace" ]] || return 3; shift 2 ;;
+     -A|--all-namespaces) all=true; shift ;;
+     -o|--output) format="${2:-}"; shift 2 ;;
+@@ -87,10 +90,15 @@ run_cluster_doctor() {
+   [[ -z "$namespace" || "$all" == false ]] || { log_error "Use either --namespace or --all-namespaces"; return 3; }
+   command -v "$KUBECTL_BIN" >/dev/null || { log_error "kubectl not found"; return 127; }
+   command -v jq >/dev/null || { log_error "jq is required"; return 127; }
++  if [[ -n "$cluster" ]]; then
++    resolve_cluster_kubeconfig "$cluster" || return 3
++    local -x KUBECONFIG="$KUBECONFIG_PATH"
++    log_info "Doctor cluster: $cluster" >&2
++  fi
+   [[ -n "$namespace" ]] && DOCTOR_SCOPE=(-n "$namespace") || DOCTOR_SCOPE=(-A)
+   DOCTOR_TMP=$(mktemp -d "${TMPDIR:-/tmp}/k8s-do-doctor.XXXXXX"); DOCTOR_FINDINGS="$DOCTOR_TMP/findings.tsv"; : >"$DOCTOR_FINDINGS"
+   local context generated target
+-  context=$($KUBECTL_BIN config current-context 2>/dev/null || echo unknown); generated=$(date -Is)
++  context=$("$KUBECTL_BIN" config current-context 2>/dev/null || echo unknown); generated=$(date -Is)
+   doctor_scan_nodes; doctor_scan_pods; doctor_scan_workloads; doctor_scan_storage; doctor_scan_services; doctor_scan_events
+   [[ -s "$DOCTOR_FINDINGS" ]] || doctor_add PASS summary - Cluster "$context" Healthy "No anomalies detected" "No action required"
+   target=${report:-$DOCTOR_TMP/stdout}; doctor_render "$format" "$target" "$context" "$generated"
