@@ -1,6 +1,8 @@
-# k8s-do v4.1.0 — Bastion 설치·업그레이드 가이드
+# k8s-do v4.2.0 — Bastion 설치·업그레이드 가이드
 
-이 버전은 VKS Guest 컨트롤플레인 인증서 조회 명령 `certs`를 추가하고, 설정·kubeconfig·SSH 키의 기본 경로를 통합한다. 설치는 에어갭 환경에서 인터넷 없이 가능하다. 번들에 실제 kubeconfig, SSH 키, 외부 CLI 바이너리는 들어 있지 않다.
+v4.2.0은 노드가 교체되어도 새 노드를 자동으로 조회한다. v4.1.0에서 올릴 때는 `install.sh`만 다시 실행하면 되고 기존 config는 그대로 쓸 수 있다. 데이터 디렉터리가 기본값(`/srv/k8s/file/k8s-do`)과 다르면 4장의 `K8S_DO_DATA_DIR`를 먼저 지정한다.
+
+v4.1.0은 VKS Guest 컨트롤플레인 인증서 조회 명령 `certs`를 추가하고, 설정·kubeconfig·SSH 키의 기본 경로를 통합한다. 설치는 에어갭 환경에서 인터넷 없이 가능하다. 번들에 실제 kubeconfig, SSH 키, 외부 CLI 바이너리는 들어 있지 않다.
 
 ## 1. 설치 구조와 사전 확인
 
@@ -71,7 +73,7 @@ k8s-do list
 k8s-do nodes dev-workload
 ```
 
-`K8S_DO_CONFIG`가 여전히 이전 파일을 가리키면 새 파일을 사용하도록 로그인 설정을 정리하고 현재 셸에서도 해당 변수를 해제하거나 새 경로로 바꾼다. `K8S_DO_DATA_DIR`는 런타임의 기본 데이터 경로를 바꾸는 용도이며, 설치기는 요청한 표준 경로에 설치한다. `doctor`의 현재 kube-context 동작이나 외부 도구의 kubeconfig 선택은 이 변경으로 자동 전환되지 않는다.
+`K8S_DO_CONFIG`가 여전히 이전 파일을 가리키면 새 파일을 사용하도록 로그인 설정을 정리하고 현재 셸에서도 해당 변수를 해제하거나 새 경로로 바꾼다. 기본 경로가 아닌 곳에 설치하려면 `sudo K8S_DO_DATA_DIR=/your/path ./install.sh`로 실행하고, 운영 셸에도 같은 값을 export한다. `doctor`의 현재 kube-context 동작이나 외부 도구의 kubeconfig 선택은 이 변경으로 자동 전환되지 않는다.
 
 ## 5. Bash 자동완성 적용 및 재접속 검증
 
@@ -82,7 +84,7 @@ complete -p k8s-do
 k8s-do __complete clusters
 ```
 
-현재 셸에서 `k8s-do ce` 뒤 Tab을 누르면 `certs`로 완성되어야 한다. `k8s-do certs ` 뒤 Tab 두 번으로 클러스터 목록도 확인한다. `--node`의 후보는 기존 노드 캐시를 재사용하며 워커도 후보에 보일 수 있다. 실행 시에는 컨트롤플레인 노드만 허용한다. 노드 후보가 없다면 먼저 `k8s-do nodes dev-workload`를 실행한다.
+현재 셸에서 `k8s-do ce` 뒤 Tab을 누르면 `certs`로 완성되어야 한다. `k8s-do certs ` 뒤 Tab 두 번으로 클러스터 목록도 확인한다. `--node`의 후보에는 워커도 보일 수 있다. 실행 시에는 컨트롤플레인 노드만 허용한다. 노드 후보가 없다면 먼저 `k8s-do nodes dev-workload`를 실행한다.
 
 Bastion에 **새로 SSH 접속**해서 `source` 없이 동일하게 테스트한다. 이미 자동완성이 된다면 `.bashrc`는 수정하지 않는다. 현재 셸만 된다면 실제 사용하는 계정의 `~/.bashrc`에 아래를 추가하고, 로그인 시작 파일에서 `.bashrc`를 읽는지 확인한다.
 
@@ -108,7 +110,7 @@ k8s-do certs dev-workload --warn-days 30 --critical-days 7 \
   --format csv --report "./dev-workload-certs-$(date +%Y%m%d-%H%M%S).csv"
 ```
 
-첫 예시의 꺾쇠 포함 자리표시자는 실제 노드명으로 교체한다. `--node`는 이름, InternalIP, 전체 Node 조회 순서 기준 인덱스를 받는다. 노드 교체 직후에는 캐시 목록과 실제 순서가 다를 수 있으므로 이름을 권장한다. IP를 지정해도 현재 버전은 Kubernetes API로 노드를 확인한다. API가 내려간 상황의 직접 IP 점검은 지원하지 않는다.
+첫 예시의 꺾쇠 포함 자리표시자는 실제 노드명으로 교체한다. `--node`는 이름, InternalIP, 마지막으로 출력한 노드 표의 인덱스를 받는다. IP를 지정해도 현재 버전은 Kubernetes API로 노드를 확인한다. API가 내려간 상황의 직접 IP 점검은 지원하지 않는다.
 
 노드 라벨 `node-role.kubernetes.io/control-plane` 또는 `node-role.kubernetes.io/master`로 대상을 선정한다. Bastion에서 대상 노드마다 45초 제한으로 `sudo -n env LC_ALL=C TZ=UTC kubeadm certs check-expiration`을 실행한다. sudo 정책은 실제 실행 명령을 허용해야 하며, 권한이 부족하더라도 비밀번호 입력을 요구하거나 인증서를 변경하지 않는다. 결과에는 KST 만료일, 잔여일, 외부 관리 여부가 포함된다. 판정은 표시상 정수 일수가 아닌 실제 남은 시간 기준이다. `--format`의 별칭은 `-o`다. 보고서는 기존 경로를 덮어쓰지 않고 0600으로 생성하며, 상위 폴더는 미리 존재해야 한다.
 
@@ -132,6 +134,8 @@ k8s-do certs dev-workload --warn-days 30 --critical-days 7 \
 | 재접속 후만 Tab 실패 | 해당 계정의 Bash 로그인 시작 파일과 `.bashrc` 확인 |
 | Tab에서 클러스터만 비어 있음 | 같은 계정에서 `k8s-do __complete clusters`, `k8s-do list`, 새 config·kubeconfig 경로 및 읽기 권한 확인 |
 | 예상과 다른 버전 | `type -a k8s-do`, `hash -r`, `readlink -f /usr/local/bin/k8s-do` 확인 |
+| `Could not retrieve current nodes` | 바로 아래에 나온 kubectl 오류로 인증 만료, 네트워크, 권한을 확인. 장애 중 접속은 `K8S_DO_ALLOW_STALE=true k8s-do ssh <cluster> <node>` |
+| Tab에 교체 전 노드가 보임 | kubeconfig가 exec 인증이면 `k8s-do nodes <cluster>` 실행 또는 `K8S_DO_COMPLETION_REFRESH=always` 설정 |
 | `UNCHECKED` | stderr에서 SSH 인증, sudo 권한, kubeadm 유무, 노드의 실제 출력 형식 확인 |
 | `MISSING` | 출력이 누락을 뜻함. 해당 노드의 구성과 외부 CA/etcd 여부를 확인하고 도구가 자동 복구한다고 가정하지 않음 |
 
@@ -140,8 +144,7 @@ k8s-do certs dev-workload --warn-days 30 --critical-days 7 \
 ## 8. 오프라인 테스트
 
 ```bash
-bash tests/test-v4.1.sh
-bash tests/test-v4.sh
+for t in tests/*.sh; do bash "$t"; done
 ```
 
 테스트는 임시 설치 경로와 모의 kubectl/SSH를 사용한다. 실제 Bastion과 Guest 노드 권한 및 kubeadm 출력은 개발 환경 단일 노드에서 최종 검증한다.

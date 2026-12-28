@@ -72,7 +72,7 @@ cp -R -- "$src/lib" "$src/profiles" "$share/"
 install -T -m 0755 -- "$src/bin/k8s-do" "$share/k8s-do"
 install -T -m 0644 -- "$src/completion/k8s-do.completion" "$completion"
 ln -sfnT -- ../share/k8s-do/k8s-do "$bin"
-printf '[OK] Installed k8s-do v4.1.0. Config: %s\n' "$config"
+printf '[OK] Installed k8s-do v4.2.0. Config: %s\n' "$config"
 if [[ "$data_dir" != /srv/k8s/file/k8s-do ]]; then
   printf 'Non-default data directory. Add to your shell profile: export K8S_DO_DATA_DIR=%q\n' "$data_dir"
 fi

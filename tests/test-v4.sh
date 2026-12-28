@@ -24,7 +24,7 @@ exit 1
 EOF
 chmod +x "$TMP/kubectl"
 export K8S_DO_CONFIG="$TMP/config.sh"
-[[ $($ROOT/bin/k8s-do version) == 'k8s-do 4.1.0' ]]
+[[ $($ROOT/bin/k8s-do version) == 'k8s-do 4.2.0' ]]
 mapfile -t args < <("$ROOT/bin/k8s-do" check --cluster demo --format json)
 [[ ${args[0]} == --cluster && ${args[1]} == demo && ${args[2]} == --format && ${args[3]} == json ]]
 if "$ROOT/bin/k8s-do" demo node-1 2>"$TMP/error"; then echo 'legacy SSH syntax unexpectedly succeeded' >&2; exit 1; fi

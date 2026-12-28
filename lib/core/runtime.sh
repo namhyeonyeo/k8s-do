@@ -6,10 +6,11 @@
 #           egress-check 인터페이스 fallback, 보고서 watermark 기본 숨김
 #   v4.0.0  bin/k8s-do 단일 스크립트에서 분리 (명령 분기는 lib/commands/dispatch.sh)
 #   v4.1.0  설정/kubeconfig/개인키 기본 경로를 K8S_DO_DATA_DIR 하나로 통합
+#   v4.2.0  노드 롤링 업데이트 후 새 노드를 자동으로 조회 (캐시는 자동완성 전용)
 
 set -Eeuo pipefail
 
-VERSION="4.1.0"
+VERSION="4.2.0"
 # [개선 v4.1.0] /etc/k8s-do와 자산 디렉터리로 나뉘어 있던 기본 경로를 한곳으로 모았다.
 # 환경 변수 하나로 전체 위치를 옮길 수 있다.
 K8S_DO_DATA_DIR="${K8S_DO_DATA_DIR:-/srv/k8s/file/k8s-do}"
@@ -33,6 +34,9 @@ source "$CONFIG_FILE"
 : "${SUPERVISOR_CLUSTER_RESOURCE:=clusters.cluster.x-k8s.io}"
 : "${KUBECTL_REQUEST_TIMEOUT:=5s}"
 : "${NODE_CACHE_TTL:=20}"
+: "${K8S_DO_COMPLETION_REFRESH:=auto}"
+: "${K8S_DO_COMPLETION_TIMEOUT:=3}"
+: "${K8S_DO_ALLOW_STALE:=false}"
 : "${CLUSTER_CACHE_TTL:=30}"
 : "${ASSET_CACHE_TTL:=300}"
 : "${KUBECONFIG_SECRET_SUFFIX:=-kubeconfig}"
@@ -140,6 +144,7 @@ Usage:
 Description:
   Queries Kubernetes nodes for the cluster and prints INDEX, NODE, INTERNAL-IP, STATUS,
   SCHEDULING, and VERSION. This command also refreshes node completion cache.
+  INDEX values given to other commands refer to the last table shown.
 EOF_HELP
 }
 
@@ -237,7 +242,9 @@ Usage:
   k8s-do refresh [cluster]
 
 Description:
-  Refresh cached cluster/node metadata. If cluster is omitted, refreshes discoverable cluster data.
+  With a cluster, query its current nodes and replace the completion cache.
+  Without a cluster, clear all caches. Node commands always query the API, so refresh
+  is not needed after a rolling update.
 EOF_HELP
 }
 
@@ -662,61 +669,121 @@ node_cache_file() {
   printf '%s/nodes/%s.tsv\n' "$K8S_DO_CACHE_DIR" "$(safe_cache_name "$cluster")"
 }
 
+NODE_ROWS_TEMPLATE='{{range .items}}{{$ip := "-"}}{{$ready := "Unknown"}}{{range .status.addresses}}{{if eq .type "InternalIP"}}{{$ip = .address}}{{end}}{{end}}{{range .status.conditions}}{{if eq .type "Ready"}}{{$ready = .status}}{{end}}{{end}}{{.metadata.name}}{{"\t"}}{{$ip}}{{"\t"}}{{$ready}}{{"\t"}}{{if .spec.unschedulable}}true{{else}}false{{end}}{{"\t"}}{{.status.nodeInfo.kubeletVersion}}{{"\n"}}{{end}}'
+
 fetch_node_rows() {
   "$KUBECTL_BIN" \
     --kubeconfig "$KUBECONFIG_PATH" \
     --request-timeout="$KUBECTL_REQUEST_TIMEOUT" \
-    get nodes \
-    -o go-template='{{range .items}}{{$ip := "-"}}{{$ready := "Unknown"}}{{range .status.addresses}}{{if eq .type "InternalIP"}}{{$ip = .address}}{{end}}{{end}}{{range .status.conditions}}{{if eq .type "Ready"}}{{$ready = .status}}{{end}}{{end}}{{.metadata.name}}{{"\t"}}{{$ip}}{{"\t"}}{{$ready}}{{"\t"}}{{if .spec.unschedulable}}true{{else}}false{{end}}{{"\t"}}{{.status.nodeInfo.kubeletVersion}}{{"\n"}}{{end}}'
+    get nodes -o go-template="$NODE_ROWS_TEMPLATE"
 }
 
+# [개선 v4.2.0] 노드 목록은 항상 API에서 새로 조회한다.
+# 이전에는 20초 캐시를 먼저 썼고, 조회에 실패하면 오래된 캐시로 조용히 넘어갔다.
+# 그래서 롤링 업데이트로 사라진 노드가 계속 조회되거나 그 IP로 접속을 시도했다.
+# 이제 캐시는 Tab 자동완성에만 쓰고, 조회 실패는 kubectl 오류와 함께 실패로 처리한다.
+# API 장애 중에 노드로 들어가야 할 때만 K8S_DO_ALLOW_STALE=true로 캐시를 허용한다.
 load_node_rows() {
   local requested="$1"
-  local force_refresh="${2:-false}"
-  resolve_cluster_kubeconfig "$requested"
+  resolve_cluster_kubeconfig "$requested" || return 1
 
   local cache_file tmp
   cache_file=$(node_cache_file "$CLUSTER_REF")
-
-  if [[ "$force_refresh" != "true" ]] && cache_is_fresh "$cache_file" "$NODE_CACHE_TTL"; then
-    mapfile -t NODE_ROWS <"$cache_file"
-    return 0
-  fi
-
   tmp=$(mktemp "$K8S_DO_CACHE_DIR/nodes/.nodes.XXXXXX")
-  if fetch_node_rows >"$tmp" 2>/dev/null && [[ -s "$tmp" ]]; then
-    chmod 600 "$tmp"
-    mv -f "$tmp" "$cache_file"
+
+  if fetch_node_rows >"$tmp" 2>"$tmp.err"; then
+    rm -f "$tmp.err"
+    store_node_cache "$tmp" "$cache_file"
     mapfile -t NODE_ROWS <"$cache_file"
+    ((${#NODE_ROWS[@]} > 0)) || log_warn "Cluster has no nodes: $CLUSTER_REF"
     return 0
   fi
 
-  rm -f "$tmp"
-  if [[ -s "$cache_file" ]]; then
-    log_warn "Kubernetes API unavailable; using stale node cache for $CLUSTER_REF."
+  log_error "Could not retrieve current nodes from cluster: $CLUSTER_REF"
+  sed 's/^/        /' "$tmp.err" >&2
+  rm -f "$tmp" "$tmp.err"
+
+  [[ -s "$cache_file" ]] || return 1
+  local cached_at
+  cached_at=$(date -r "$cache_file" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo unknown)
+  if [[ "$K8S_DO_ALLOW_STALE" == "true" ]]; then
+    log_warn "Using node list cached at $cached_at. Nodes may have been replaced since then."
     mapfile -t NODE_ROWS <"$cache_file"
     return 0
   fi
-
-  log_error "Could not retrieve nodes from cluster: $CLUSTER_REF"
+  log_error "A node list cached at $cached_at exists but may be outdated. Set K8S_DO_ALLOW_STALE=true to use it."
   return 1
+}
+
+store_node_cache() {
+  chmod 600 "$1"
+  mv -f "$1" "$2"
+}
+
+# [개선 v4.2.0] Tab에서도 새 노드가 자동으로 보이도록 만료된 캐시를 갱신한다.
+# v3.2.5에서 없앤 로그인 프롬프트가 되살아나지 않도록 다음을 지킨다.
+#   - exec/auth-provider 인증을 쓰는 kubeconfig(EKS, SSO 등)는 기본값 auto에서 제외한다
+#   - 터미널과 분리해(setsid, stdin 없음) 실행하므로 입력을 요구할 수 없다
+#   - 짧은 시간 제한을 두고, 실패하면 TTL 동안 다시 시도하지 않는다
+refresh_node_cache_for_completion() {
+  local cache_file="$1" tmp
+  case "$K8S_DO_COMPLETION_REFRESH" in
+    always) ;;
+    auto)
+      ! grep -Eq '(^|[[:space:]{,"-])(exec|auth-provider)"?[[:space:]]*:' "$KUBECONFIG_PATH" || return 0
+      ;;
+    *) return 0 ;;
+  esac
+  command -v setsid >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1 || return 0
+  cache_is_fresh "$cache_file" "$NODE_CACHE_TTL" && return 0
+  cache_is_fresh "$cache_file.attempt" "$NODE_CACHE_TTL" && return 0
+  touch "$cache_file.attempt"
+
+  tmp=$(mktemp "$K8S_DO_CACHE_DIR/nodes/.nodes.XXXXXX") || return 0
+  if setsid -w timeout "$K8S_DO_COMPLETION_TIMEOUT" "$KUBECTL_BIN" \
+      --kubeconfig "$KUBECONFIG_PATH" get nodes -o go-template="$NODE_ROWS_TEMPLATE" \
+      </dev/null >"$tmp" 2>/dev/null; then
+    store_node_cache "$tmp" "$cache_file"
+    rm -f "$cache_file.attempt"
+  else
+    rm -f "$tmp"
+  fi
 }
 
 load_node_rows_cache_only() {
   local requested="$1"
   [[ -n "$requested" ]] || return 1
 
-  # Completion must never trigger kubectl auth plugins, SSH, sudo, or any
-  # interactive prompt. Resolve the cluster name/path, then read whatever node
-  # cache already exists. Stale cache is acceptable for Tab completion.
+  # Completion must never open an interactive prompt. See
+  # refresh_node_cache_for_completion for when it may query the API.
   resolve_cluster_kubeconfig "$requested" >/dev/null 2>&1 || return 1
 
   local cache_file
   cache_file=$(node_cache_file "$CLUSTER_REF")
+  refresh_node_cache_for_completion "$cache_file"
   [[ -s "$cache_file" ]] || return 1
 
   mapfile -t NODE_ROWS <"$cache_file"
   return 0
+}
+
+# [개선 v4.2.0] 번호는 사용자가 마지막으로 본 표를 기준으로 해석한다.
+# 매번 새로 조회하면 표를 본 뒤 노드가 교체되어 같은 번호가 다른 노드를 가리킬 수 있다.
+# 표에 있던 노드가 사라졌다면 다른 노드로 접속하지 않고 현재 표를 다시 보여 준다.
+save_node_index() {
+  local row
+  for row in "${NODE_ROWS[@]}"; do printf '%s\n' "${row%%$'\t'*}"; done \
+    >"$(node_cache_file "$CLUSTER_REF").index"
+}
+
+node_name_from_index() {
+  local index_file
+  index_file="$(node_cache_file "$CLUSTER_REF").index"
+  if [[ -s "$index_file" ]]; then
+    sed -n "${1}p" "$index_file"
+  elif (($1 >= 1 && $1 <= ${#NODE_ROWS[@]})); then
+    printf '%s\n' "${NODE_ROWS[$1-1]%%$'\t'*}"
+  fi
 }
 
 print_nodes_table() {
@@ -741,10 +808,13 @@ resolve_node_target() {
   local i=0 name ip ready unsched version
   local matches=()
 
-  if [[ "$target" =~ ^[0-9]+$ ]] && ((target >= 1 && target <= ${#NODE_ROWS[@]})); then
-    IFS=$'\t' read -r name ip ready unsched version <<<"${NODE_ROWS[target-1]}"
-    printf '%s\t%s\n' "$name" "$ip"
-    return 0
+  if [[ "$target" =~ ^[1-9][0-9]{0,5}$ ]]; then
+    local indexed
+    indexed=$(node_name_from_index "$target")
+    if [[ -n "$indexed" ]]; then
+      log_info "Index $target -> $indexed"
+      target="$indexed"
+    fi
   fi
 
   local row
@@ -761,8 +831,9 @@ resolve_node_target() {
     return 0
   fi
 
-  log_error "Node target does not belong to cluster [$CLUSTER_REF]: $target"
+  log_error "Node is not in cluster [$CLUSTER_REF] now: $target. It may have been replaced. Current nodes:"
   print_nodes_table >&2
+  save_node_index
   return 1
 }
 
@@ -806,8 +877,8 @@ ssh_base_args() {
 prepare_connection() {
   local cluster="$1"
   local target="$2"
-  load_node_rows "$cluster"
-  resolve_private_key
+  load_node_rows "$cluster" || return 1
+  resolve_private_key || return 1
 
   local resolved
   resolved=$(resolve_node_target "$target") || return 1
@@ -1450,16 +1521,22 @@ run_refresh() {
     return 0
   fi
 
-  resolve_cluster "$requested"
-  rm -f "$(node_cache_file "$CLUSTER_REF")"
-  rm -f "$K8S_DO_CACHE_DIR/assets/$(safe_cache_name "$CLUSTER_REF").kubeconfig"
-  log_info "Cache cleared for: $CLUSTER_REF"
+  # [개선 v4.2.0] 캐시를 지우기만 하지 않고 새 목록까지 받아 온다.
+  # 이전에는 refresh 직후 Tab 후보가 비어 있었다. 조회에 실패하면 기존 캐시를 남긴다.
+  resolve_cluster "$requested" || return 1
+  local asset
+  asset="$K8S_DO_CACHE_DIR/assets/$(safe_cache_name "$CLUSTER_REF").kubeconfig"
+  [[ ! -f "$asset" ]] || touch -t 197001020000 "$asset"   # 만료로 표시해 다시 받게 한다
+  K8S_DO_ALLOW_STALE=false
+  load_node_rows "$requested" || return 1
+  log_info "Refreshed $CLUSTER_REF: ${#NODE_ROWS[@]} node(s)."
 }
 
 run_nodes() {
-  load_node_rows "$1" true
+  load_node_rows "$1" || return 1
   echo "Cluster: $CLUSTER_REF"
   print_nodes_table
+  save_node_index
 }
 
 run_interactive_cluster() {
@@ -1505,7 +1582,8 @@ completion_nodes_table() {
   local cluster="$1"
   [[ -n "$cluster" ]] || return 0
 
-  load_node_rows "$cluster" false 2>/dev/null || return 0
+  load_node_rows "$cluster" 2>/dev/null || return 0
+  save_node_index
 
   local row name ip ready unsched version status scheduling
   printf '%-5s %-55s %-16s %-10s %-12s %s\n' "INDEX" "NODE" "INTERNAL-IP" "STATUS" "SCHEDULING" "VERSION"

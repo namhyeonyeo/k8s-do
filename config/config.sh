@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # =========================================================
-# k8s-do v4.1.0 configuration
+# k8s-do v4.2.0 configuration
 # =========================================================
 
 K8S_DO_USER="vmware-system-user"
@@ -16,7 +16,14 @@ PREFLIGHT_BIN="${PREFLIGHT_BIN:-preflight}"
 CLUSTER_DISCOVERY_MODE="${CLUSTER_DISCOVERY_MODE:-static}"
 
 KUBECTL_REQUEST_TIMEOUT="5s"
+# [개선 v4.2.0] 노드 캐시는 Tab 자동완성에만 쓴다. 다른 명령은 항상 API에서 조회한다.
 NODE_CACHE_TTL=20
+# 만료된 캐시를 Tab 입력 때 갱신할지 정한다.
+#   auto   : exec/auth-provider 인증을 쓰는 kubeconfig만 제외하고 갱신 (기본)
+#   always : 모두 갱신. 인증 플러그인이 입력이나 브라우저 없이 동작할 때만 사용 (예: EKS IAM role)
+#   never  : 갱신하지 않음
+K8S_DO_COMPLETION_REFRESH="${K8S_DO_COMPLETION_REFRESH:-auto}"
+K8S_DO_COMPLETION_TIMEOUT=3
 CLUSTER_CACHE_TTL=30
 ASSET_CACHE_TTL=300
 

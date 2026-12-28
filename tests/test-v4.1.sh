@@ -17,7 +17,7 @@ export K8S_DO_DATA_DIR="$data" XDG_CACHE_HOME="$tmp/cache" XDG_STATE_HOME="$tmp/
 printf '\n# preserve-me\n' >>"$data/config.sh"
 env -u K8S_DO_DATA_DIR DESTDIR="$stage" bash "$root/install.sh"
 grep -q preserve-me "$data/config.sh"
-[[ $("$cli" version) == 'k8s-do 4.1.0' ]]
+[[ $("$cli" version) == 'k8s-do 4.2.0' ]]
 source "$stage/etc/bash_completion.d/k8s-do"
 declare -F _k8s_do_completion >/dev/null
 COMP_WORDS=(k8s-do ce); COMP_CWORD=1; _k8s_do_completion

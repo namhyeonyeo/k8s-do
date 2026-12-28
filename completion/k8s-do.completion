@@ -1,7 +1,8 @@
 # shellcheck shell=bash
-# k8s-do v4.1.0 bash completion
-# Completion must be non-interactive: no kubectl, no SSH, no table output.
-# Node completion reads cache only through: k8s-do __complete node-values <cluster>
+# k8s-do v4.2.0 bash completion
+# Completion must be non-interactive: no prompts, no SSH, no table output.
+# Node candidates come from: k8s-do __complete node-values <cluster>
+# [개선 v4.2.0] 이 호출이 만료된 노드 캐시를 스스로 갱신하므로 교체된 노드가 후보에 바로 반영된다.
 
 _k8s_do_complete_node_target() {
   local cli="$1"

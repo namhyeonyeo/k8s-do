@@ -88,6 +88,12 @@ run_certs() {
   resolve_private_key || return 3
   ssh_base_args
 
+  # [개선 v4.2.0] 번호는 다른 명령과 같이 마지막으로 본 노드 표를 기준으로 해석한다.
+  if [[ "$target" =~ ^[1-9][0-9]{0,5}$ ]]; then
+    value=$(node_name_from_index "$target")
+    [[ -z "$value" ]] || target=$value
+  fi
+
   local inventory node ip role index=0 found=0 selected=0 completed=0 certs_now
   local -a names=() ips=()
   inventory=$("$KUBECTL_BIN" --kubeconfig "$KUBECONFIG_PATH" --request-timeout="$KUBECTL_REQUEST_TIMEOUT" get nodes \
