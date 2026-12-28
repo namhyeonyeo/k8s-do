@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -eu
+[[ "${!#}" == 'sudo -n env LC_ALL=C TZ=UTC kubeadm certs check-expiration' ]] || exit 77
+[[ " $* " != *'@192.0.2.12 '* ]] || exit 255
+case "${MOCK_CERT_MODE:-expired}" in
+  invalid) printf 'unexpected output\n'; exit 0 ;;
+  expired) when='-2 days' ;; warn) when='+15 days' ;; critical) when='+3 days' ;;
+  ok|missing) when='+100 days' ;;
+esac
+printf 'CERTIFICATE  EXPIRES  RESIDUAL TIME  CERTIFICATE AUTHORITY  EXTERNALLY MANAGED\n'
+if [[ "${MOCK_CERT_MODE:-}" == missing ]]; then
+  printf '!MISSING! apiserver\n'
+else
+  printf 'apiserver  %s  1d  ca  no\n' "$(LC_ALL=C date -ud "$when" '+%b %d, %Y %H:%M UTC')"
+fi
+printf '\nCERTIFICATE AUTHORITY  EXPIRES  RESIDUAL TIME  EXTERNALLY MANAGED\n'
+printf 'ca  %s  365d  no\n' "$(LC_ALL=C date -ud '+1 year' '+%b %d, %Y %H:%M UTC')"

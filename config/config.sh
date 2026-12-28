@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 
 # =========================================================
-# k8s-do v3.2.5 configuration
+# k8s-do v4.1.0 configuration
 # =========================================================
 
 K8S_DO_USER="vmware-system-user"
 KUBECTL_BIN="${KUBECTL_BIN:-kubectl}"
 SSH_BIN="${SSH_BIN:-ssh}"
+# [개선 v3.2.6 / v4.0.0] 선택 설치 도구. 설치하지 않아도 나머지 명령은 동작한다.
+K8S_CHECK_BIN="${K8S_CHECK_BIN:-k8s-check}"
+POPEYE_BIN="${POPEYE_BIN:-popeye}"
+PREFLIGHT_BIN="${PREFLIGHT_BIN:-preflight}"
 
 # static | supervisor | hybrid
 CLUSTER_DISCOVERY_MODE="${CLUSTER_DISCOVERY_MODE:-static}"
@@ -45,8 +49,9 @@ K8S_DO_OPTS=(
 #
 # This removes the need to maintain CLUSTERS=(...) and a case statement
 # whenever a new kubeconfig is added.
-STATIC_KUBECONFIG_DIR="/srv/k8s/file/ssh/kubeconfigs"
-STATIC_PRIVATE_KEY_DIR="/srv/k8s/file/ssh/privatekey"
+# [개선 v4.1.0] K8S_DO_DATA_DIR만 바꾸면 kubeconfig와 개인키 경로가 함께 바뀐다.
+STATIC_KUBECONFIG_DIR="${K8S_DO_DATA_DIR:-/srv/k8s/file/k8s-do}/kubeconfigs"
+STATIC_PRIVATE_KEY_DIR="${K8S_DO_DATA_DIR:-/srv/k8s/file/k8s-do}/privatekey"
 
 # Optional legacy/fallback mapping.
 # Keep these functions only when a cluster cannot follow the filename convention.
@@ -72,6 +77,8 @@ FIX_TOOL_POD_PREFIX="fix-tool"
 EGRESS_CHECK_TIMEOUT=10
 K8S_DO_DOCTOR_DIR="/tmp/k8s-do-doctor"
 K8S_DO_EGRESS_DIR="/tmp/k8s-do-egress"
+# [개선 v3.2.6] false hides tool/version watermark in generated reports by default.
+K8S_DO_SHOW_WATERMARK=false
 
 # -----------------------------------------------------------------
 # Supervisor API discovery mode

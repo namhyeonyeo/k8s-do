@@ -1,0 +1,13 @@
+# [개선 v4.0.0] PowerStore StorageClass 점검
+apiVersion: troubleshoot.sh/v1beta2
+kind: Preflight
+metadata: {name: k8s-do-powerstore}
+spec:
+  collectors: [{clusterInfo: {}}, {clusterResources: {}}]
+  analyzers:
+    - storageClass:
+        checkName: Default StorageClass
+        storageClassName: "*"
+        outcomes:
+          - warn: {when: "notExists", message: "No StorageClass was detected"}
+          - pass: {message: "StorageClass is available; verify the PowerStore provisioner name locally"}

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../bin" && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -51,17 +51,17 @@ out="$($ROOT/k8s-do __complete clusters)"
 [[ "$out" == *"tkg-example-prd-workload-cluster-001"* ]]
 [[ "$out" != *"workload-cluster-001-kubeconfig"* ]]
 
+table="$($ROOT/k8s-do __complete node-table tkg-example-prd-workload-cluster-001)"
+[[ "$table" == *"INDEX"* ]]
+[[ "$table" == *"10.50.93.46"* ]]
+
 nodes="$($ROOT/k8s-do __complete nodes tkg-example-prd-workload-cluster-001)"
 [[ "$nodes" == *"tkg-example-prd-workload-cluster-001-md-0-a1b2c-d3e4f-k6ncv"* ]]
 [[ "$nodes" != *"INDEX"* ]]
 [[ "$nodes" != *"INTERNAL-IP"* ]]
 [[ "$nodes" != *"Ready"* ]]
 
-table="$($ROOT/k8s-do __complete node-table tkg-example-prd-workload-cluster-001)"
-[[ "$table" == *"INDEX"* ]]
-[[ "$table" == *"10.50.93.46"* ]]
-
-ssh_out="$($ROOT/k8s-do tkg-example-prd-workload-cluster-001 tkg-example-prd-workload-cluster-001-md-0-a1b2c-d3e4f-k6ncv)"
+ssh_out="$($ROOT/k8s-do ssh tkg-example-prd-workload-cluster-001 tkg-example-prd-workload-cluster-001-md-0-a1b2c-d3e4f-k6ncv)"
 [[ "$ssh_out" == *"tkg-example-prd-workload-cluster-001-ssh-privatekey"* ]]
 [[ "$ssh_out" == *"vmware-system-user@10.50.93.46"* ]]
 

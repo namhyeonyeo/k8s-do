@@ -1,0 +1,14 @@
+# [개선 v4.0.0] AKO(Avi) 배포 상태 점검
+apiVersion: troubleshoot.sh/v1beta2
+kind: Preflight
+metadata: {name: k8s-do-ako}
+spec:
+  collectors: [{clusterInfo: {}}, {clusterResources: {namespaces: [avi-system]}}]
+  analyzers:
+    - deploymentStatus:
+        checkName: AKO deployment
+        namespace: avi-system
+        name: ako
+        outcomes:
+          - fail: {when: "< 1", message: "AKO has no available replica"}
+          - pass: {message: "AKO deployment is available"}

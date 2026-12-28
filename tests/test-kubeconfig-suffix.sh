@@ -4,8 +4,7 @@ WORKDIR=$(mktemp -d)
 trap 'rm -rf "$WORKDIR"' EXIT
 mkdir -p "$WORKDIR/bin" "$WORKDIR/kubeconfigs" "$WORKDIR/privatekey" "$WORKDIR/etc" "$WORKDIR/cache" "$WORKDIR/state"
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
-cp "$SCRIPT_DIR/k8s-do" "$WORKDIR/bin/k8s-do"
-chmod +x "$WORKDIR/bin/k8s-do"
+ln -s "$SCRIPT_DIR/../bin/k8s-do" "$WORKDIR/bin/k8s-do"
 cat > "$WORKDIR/etc/config.sh" <<CFG
 K8S_DO_USER="vmware-system-user"
 KUBECTL_BIN="$WORKDIR/bin/kubectl"
@@ -27,15 +26,16 @@ KUBECTL
 chmod +x "$WORKDIR/bin/kubectl"
 cat > "$WORKDIR/bin/ssh" <<'SSH'
 #!/usr/bin/env bash
-printf '%s\n' "$*" > /tmp/k8s-do-test-ssh-args
+printf '%s\n' "$*" > "$SSH_ARGS_LOG"
 SSH
 chmod +x "$WORKDIR/bin/ssh"
 touch "$WORKDIR/kubeconfigs/tkg-example-prd-workload-cluster-001-kubeconfig"
 touch "$WORKDIR/privatekey/tkg-example-prd-workload-cluster-001.pem"
 export K8S_DO_CONFIG="$WORKDIR/etc/config.sh"
+export SSH_ARGS_LOG="$WORKDIR/ssh-args"
 export PATH="$WORKDIR/bin:$PATH"
 out=$(k8s-do __complete clusters)
 [[ "$out" == "tkg-example-prd-workload-cluster-001" ]] || { echo "FAIL clusters: $out"; exit 1; }
-k8s-do tkg-example-prd-workload-cluster-001 node-a >/dev/null || { echo "FAIL ssh resolve"; exit 1; }
-grep -q 'tkg-example-prd-workload-cluster-001.pem' /tmp/k8s-do-test-ssh-args || { echo "FAIL key mapping"; exit 1; }
+k8s-do ssh tkg-example-prd-workload-cluster-001 node-a >/dev/null || { echo "FAIL ssh resolve"; exit 1; }
+grep -q 'tkg-example-prd-workload-cluster-001.pem' "$SSH_ARGS_LOG" || { echo "FAIL key mapping"; exit 1; }
 echo "[PASS] -kubeconfig suffix stripped and private key mapping works"

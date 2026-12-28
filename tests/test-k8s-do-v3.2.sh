@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-BUNDLE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-CLI="$BUNDLE_DIR/k8s-do"
-COMPLETION="$BUNDLE_DIR/k8s-do.completion"
+BUNDLE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+CLI="$BUNDLE_DIR/bin/k8s-do"
+COMPLETION="$BUNDLE_DIR/completion/k8s-do.completion"
 TESTROOT=$(mktemp -d "${TMPDIR:-/tmp}/k8s-do-v32-test.XXXXXX")
 trap 'rm -rf "$TESTROOT"' EXIT
 
@@ -72,7 +72,7 @@ export K8S_DO_CONFIG="$TESTROOT/config.sh"
 clusters=$("$CLI" __complete clusters)
 [[ "$clusters" == $'dev-workload\nprod-workload\nstage-workload' ]]
 
-prod_table=$("$CLI" __complete nodes prod-workload)
+prod_table=$("$CLI" __complete node-table prod-workload)
 for expected in \
   'NODE' 'INTERNAL-IP' \
   'prod-cp-01' '10.20.0.11' \
@@ -88,26 +88,26 @@ for expected in prod-cp-01 prod-worker-01 prod-worker-02; do
 done
 ! grep -Fxq '10.20.0.21' <<<"$prod_values"
 
-stage_table=$("$CLI" __complete nodes stage-workload)
+stage_table=$("$CLI" __complete node-table stage-workload)
 grep -Fq 'stage-no-ip' <<<"$stage_table"
 grep -Fq 'stage-worker-01' <<<"$stage_table"
 grep -Fq '10.30.0.21' <<<"$stage_table"
 
 grep -Fxq 'stage-no-ip' < <("$CLI" __complete node-values stage-workload)
 
-"$CLI" check prod-workload prod-worker-01 >/dev/null
+"$CLI" ssh prod-workload prod-worker-01 >/dev/null
 grep -Fq -- "-i $TESTROOT/privatekey/prod-workload.key" "$TESTROOT/ssh.log"
 grep -Fq -- 'vmware-system-user@10.20.0.21' "$TESTROOT/ssh.log"
 
 # IP input is still accepted, even though IPs are no longer separate completion values.
-"$CLI" check prod-workload 10.20.0.22 >/dev/null
+"$CLI" ssh prod-workload 10.20.0.22 >/dev/null
 grep -Fq -- 'vmware-system-user@10.20.0.22' "$TESTROOT/ssh.log"
 
 export K8S_DO_BIN="$CLI"
 # shellcheck disable=SC1090
 source "$COMPLETION"
-COMP_WORDS=(k8s-do prod-workload '')
-COMP_CWORD=2
+COMP_WORDS=(k8s-do ssh prod-workload '')
+COMP_CWORD=3
 COMP_TYPE=9
 _k8s_do_completion
 completion_output=$(printf '%s\n' "${COMPREPLY[@]}")
@@ -117,8 +117,8 @@ done
 ! grep -Fxq '10.20.0.11' <<<"$completion_output"
 
 echo '[PASS] /srv/k8s path is configured in config.sh'
-grep -Fq '/srv/k8s/file/ssh/kubeconfigs' "$BUNDLE_DIR/config.sh"
-grep -Fq '/srv/k8s/file/ssh/privatekey' "$BUNDLE_DIR/config.sh"
+grep -Fq '/srv/k8s/file/k8s-do}/kubeconfigs' "$BUNDLE_DIR/config/config.sh"
+grep -Fq '/srv/k8s/file/k8s-do}/privatekey' "$BUNDLE_DIR/config/config.sh"
 
 echo '[PASS] static kubeconfig directory discovery'
 echo '[PASS] cluster-name completion'

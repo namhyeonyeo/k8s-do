@@ -1,0 +1,14 @@
+# [개선 v4.0.0] VKS/TKG의 Cluster API 객체 점검
+apiVersion: troubleshoot.sh/v1beta2
+kind: Preflight
+metadata: {name: k8s-do-vks}
+spec:
+  collectors: [{clusterInfo: {}}, {clusterResources: {}}]
+  analyzers:
+    - textAnalyze:
+        checkName: VKS/TKG cluster objects
+        fileName: cluster-resources/clusters.cluster.x-k8s.io.json
+        regex: '"kind":\s*"Cluster"'
+        outcomes:
+          - pass: {when: "true", message: "Cluster API objects detected"}
+          - warn: {when: "false", message: "Cluster API objects were not detected or not readable"}
