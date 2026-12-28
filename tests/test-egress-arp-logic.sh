@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-K8S_DO="$SCRIPT_DIR/k8s-do"
+K8S_DO="$SCRIPT_DIR/../lib/core/runtime.sh"
 
 grep -q 'arping -D -I "$ARP_IF"' "$K8S_DO"
 grep -q 'owner_interface=' "$K8S_DO"

@@ -1,0 +1,20 @@
+# [개선 v4.0.0] 플랫폼과 무관한 기본 점검
+apiVersion: troubleshoot.sh/v1beta2
+kind: Preflight
+metadata:
+  name: k8s-do-common
+spec:
+  collectors:
+    - clusterInfo: {}
+    - clusterResources: {}
+  analyzers:
+    - clusterVersion:
+        checkName: Kubernetes version
+        outcomes:
+          - fail: {when: "< 1.24.0", message: "Kubernetes version is below 1.24"}
+          - pass: {message: "Kubernetes version is supported by this baseline"}
+    - nodeResources:
+        checkName: Node capacity baseline
+        outcomes:
+          - fail: {when: "count() < 1", message: "No schedulable nodes were detected"}
+          - pass: {message: "Node resources were detected"}

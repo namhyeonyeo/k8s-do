@@ -1,7 +1,8 @@
 # shellcheck shell=bash
-# k8s-do v3.2.5 bash completion
-# Completion must be non-interactive: no kubectl, no SSH, no table output.
-# Node completion reads cache only through: k8s-do __complete node-values <cluster>
+# k8s-do v4.2.0 bash completion
+# Completion must be non-interactive: no prompts, no SSH, no table output.
+# Node candidates come from: k8s-do __complete node-values <cluster>
+# [개선 v4.2.0] 이 호출이 만료된 노드 캐시를 스스로 갱신하므로 교체된 노드가 후보에 바로 반영된다.
 
 _k8s_do_complete_node_target() {
   local cli="$1"
@@ -21,16 +22,15 @@ _k8s_do_completion() {
   second_arg="${COMP_WORDS[2]:-}"
   cli="${K8S_DO_BIN:-k8s-do}"
 
+  # [개선 v3.2.6] 위치 인자 SSH를 없애면서 첫 단어 후보에서 클러스터 이름을 뺐다.
   if [[ $COMP_CWORD -eq 1 ]]; then
-    local candidates
-    candidates="$(K8S_DO_COMPLETION=1 "$cli" __complete clusters 2>/dev/null || true)"
-    COMPREPLY=( $(compgen -W "ssh list nodes check exec doctor egress-check refresh version help --help $candidates" -- "$cur") )
+    COMPREPLY=( $(compgen -W "ssh list nodes check doctor certs node-diagnose popeye preflight exec egress-check refresh version help --help" -- "$cur") )
     return 0
   fi
 
   if [[ $COMP_CWORD -eq 2 ]]; then
     case "$first_arg" in
-      ssh|nodes|check|exec|doctor|egress-check|refresh)
+      ssh|nodes|exec|certs|node-diagnose|egress-check|refresh)
         local clusters
         clusters="$(K8S_DO_COMPLETION=1 "$cli" __complete clusters 2>/dev/null || true)"
         COMPREPLY=( $(compgen -W "$clusters" -- "$cur") )
@@ -40,8 +40,6 @@ _k8s_do_completion() {
         return 0
         ;;
       *)
-        # Backward-compatible form: k8s-do <cluster> <node>
-        _k8s_do_complete_node_target "$cli" "$first_arg" "$cur"
         return 0
         ;;
     esac
@@ -49,7 +47,7 @@ _k8s_do_completion() {
 
   if [[ $COMP_CWORD -eq 3 ]]; then
     case "$first_arg" in
-      ssh|check|exec|doctor|egress-check)
+      ssh|exec|node-diagnose|egress-check)
         _k8s_do_complete_node_target "$cli" "$second_arg" "$cur"
         return 0
         ;;
@@ -57,11 +55,27 @@ _k8s_do_completion() {
   fi
 
   case "$first_arg" in
+    # [개선 v4.1.0] certs의 옵션과 값 자동완성.
+    certs)
+      case "${COMP_WORDS[COMP_CWORD-1]}" in
+        --node) _k8s_do_complete_node_target "$cli" "$second_arg" "$cur" ;;
+        --format|-o) COMPREPLY=( $(compgen -W "text csv" -- "$cur") ) ;;
+        --report) COMPREPLY=( $(compgen -f -- "$cur") ) ;;
+        *) COMPREPLY=( $(compgen -W "--node --warn-days --critical-days --format --report --help" -- "$cur") ) ;;
+      esac
+      ;;
     doctor)
-      COMPREPLY=( $(compgen -W "--output" -- "$cur") )
+      COMPREPLY=( $(compgen -W "-n --namespace -A --all-namespaces -o --output --report text yaml json" -- "$cur") )
+      ;;
+    # [개선 v4.0.0] node-diagnose, preflight 옵션 자동완성.
+    node-diagnose)
+      COMPREPLY=( $(compgen -W "--scope --since --report --output -o summary kubernetes system network storage kubelet runtime kernel all" -- "$cur") )
+      ;;
+    preflight)
+      COMPREPLY=( $(compgen -W "--profile common vks ako powerstore" -- "$cur") )
       ;;
     egress-check)
-      COMPREPLY=( $(compgen -W "--egress-ip --dst --port --namespace --pod-prefix --pod --container --iface --timeout --output --verbose" -- "$cur") )
+      COMPREPLY=( $(compgen -W "--egress-ip --dst --port --namespace --pod-prefix --pod --container --iface --timeout --output --verbose --watermark --no-watermark --help" -- "$cur") )
       ;;
   esac
 }
